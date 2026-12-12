@@ -5,7 +5,7 @@
 A tool-calling agent that answers questions about the Olist Brazilian e-commerce dataset by writing and running SQL. It runs as a read-only database role behind a SQL guard, and it calls every model through [llm-gateway](https://github.com/Zubariya-Suleka/llm-gateway), which handles rate limits, retries, caching and per-request metrics.
 
 ## Demo
-_TBD_
+Recording coming: an answered question, a refusal, the guard, and the run's trace in Jaeger. The shot list is in [docs/demo.md](docs/demo.md).
 
 ## How it works
 
@@ -26,7 +26,7 @@ flowchart LR
 - **Three layers of safety.** First, the guard parses the model's SQL and allows only one SELECT over the 9 olist tables. It rejects writes (even inside a CTE), `SELECT INTO`, `FOR UPDATE`, `SET`, side-effect functions (`pg_*`, `set_config`, ...) and other schemas, and it adds or caps `LIMIT 100`. Second, the query runs as `agent_ro`, which can only `SELECT` from schema `olist`, in read-only sessions with no temp tables. Third, a 5 s statement timeout stops runaway joins. The guard runs its own rendering of the parsed query, so the statement it checked is exactly the one that executes. Tests require that rendering to return the same rows as the original.
 - **Schema knowledge lives in the database.** Table and column comments spell out this dataset's traps (see [Data notes](#data-notes)), and `list_tables` and `describe_table` read them from Postgres, so there's one source of truth.
 - **The tools are built to save tokens.** Every tool result is re-sent to the model on every later step, so results are compact CSV with long cells cut. The system prompt has nothing per-request in it, so Groq's prompt cache can reuse it.
-- **Every step is traced.** `runs/<run_id>.jsonl` records each model call (tool calls, reasoning, usage, gateway cache status), each tool result and the final answer. The same run id is sent to the gateway as `X-Trace-Id`, so its metrics rows join to the trace. This is the raw material for the failure analysis in [agent-trace-review](https://github.com/Zubariya-Suleka).
+- **Every step is traced.** `runs/<run_id>.jsonl` records each model call (tool calls, reasoning, usage, gateway cache status), each tool result and the final answer. The same run id is sent to the gateway as `X-Trace-Id`, so its metrics rows join to the trace, and with tracing on the gateway puts every model call of the run in one OpenTelemetry trace. This is the raw material for the failure analysis in [agent-trace-review](https://github.com/Zubariya-Suleka).
 - **Malformed tool calls don't end the run.** When the model writes something Groq can't parse as a tool call, the trace keeps what it wrote (`failed_generation`), the agent tells it, and it tries again within the step limit.
 
 ## Results
